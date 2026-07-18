@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Car Identifier</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        body { background: linear-gradient(135deg, #000205, #3778ce); }
+    </style>
+</head>
+<body class="min-h-screen text-white p-6">
+    <div class="max-w-2xl mx-auto bg-slate-900 rounded-3xl shadow-2xl overflow-hidden">
+        <div class="bg-slate-800 p-6 text-center">
+            <h1 class="text-3xl font-bold flex items-center justify-center gap-3">
+                <i class="fas fa-car text-blue-400"></i> Car Identifier
+            </h1>
+        </div>
+
+        <div class="p-8">
+            <div id="upload-area">
+                <div id="drop-zone" class="border-2 border-dashed border-slate-600 rounded-3xl h-80 flex flex-col items-center justify-center cursor-pointer hover:border-blue-400 transition-colors bg-slate-950">
+                    <i class="fas fa-cloud-upload-alt text-5xl mb-4 text-slate-400"></i>
+                    <p class="text-slate-300 text-lg">Click or drag a clear photo of a car here</p>
+                    <input type="file" id="file-input" accept="image/*" class="hidden">
+                </div>
+            </div>
+
+            <button onclick="identifyCar()" id="btn" 
+                    class="mt-6 w-full bg-blue-600 hover:bg-blue-500 py-4 rounded-2xl text-lg font-semibold disabled:opacity-50 transition">
+                Identify Car
+            </button>
+
+            <div id="result" class="hidden mt-8"></div>
+            <div id="status" class="mt-6 text-center text-sm"></div>
+        </div>
+    </div>
+
+    <script>
+        const API_KEY = "AQ.Ab8RN6KtefMplJLM03baREo8WYf85nCxpTyqmH7RSTmTug5X8A";
+
+        let base64Image = null;
+
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+        const status = document.getElementById('status');
+
+        dropZone.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', e => {
+            if (e.target.files[0]) handleFile(e.target.files[0]);
+        });
+
+        dropZone.addEventListener('dragover', e => e.preventDefault());
+        dropZone.addEventListener('drop', e => {
+            e.preventDefault();
+            if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+        });
+
+        function handleFile(file) {
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                base64Image = e.target.result.split(',')[1];
+                dropZone.innerHTML = `<img src="${e.target.result}" class="max-h-full rounded-3xl object-contain p-4">`;
+                document.getElementById('btn').disabled = false;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        async function identifyCar() {
+            if (!base64Image) {
+                status.innerHTML = '<span class="text-red-400">Please upload a photo first.</span>';
+                return;
+            }
+
+            const btn = document.getElementById('btn');
+            btn.disabled = true;
+            btn.innerHTML = 'Identifying...';
+            status.innerHTML = 'Sending to Gemini...';
+
+            try {
+                const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${API_KEY}`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        contents: [{
+                            parts: [
+                                {text: "Analyze this car image and return ONLY valid JSON in this format: {\"make\": \"\", \"model\": \"\", \"year\": \"\", \"body\": \"\", \"confidence\": 85, \"facts\": [\"short fact 1\", \"short fact 2\", \"short fact 3\"]} If not a car, return {\"error\": \"not a car\"}."},
+                                {inline_data: {mime_type: "image/jpeg", data: base64Image}}
+                            ]
+                        }]
+                    })
+                });
+
+                if (!res.ok) {
+                    const errorData = await res.json();
+                    throw new Error(errorData.error?.message || "API request failed");
+                }
+
+                const data = await res.json();
+                let text = data.candidates[0].content.parts[0].text.trim();
+                text = text.replace(/```json|```/g, '').trim();
+                const result = JSON.parse(text);
+
+                if (result.error) throw new Error(result.error);
+
+                document.getElementById('result').innerHTML = `
+                    <div class="bg-slate-800 rounded-3xl p-6">
+                        <h2 class="text-3xl font-bold">${result.make} ${result.model}</h2>
+                        <p class="text-slate-400 mt-2">${result.year} • ${result.body} • ${result.confidence}% confidence</p>
+                        <ul class="mt-6 space-y-2 text-slate-200">
+                            ${result.facts.map(f => `<li class="flex items-start gap-2"><span class="text-blue-400">•</span> ${f}</li>`).join('')}
+                        </ul>
+                    </div>
+                `;
+                document.getElementById('result').classList.remove('hidden');
+                status.innerHTML = '<span class="text-emerald-400">Identification complete!</span>';
+            } catch (err) {
+                console.error(err);
+                status.innerHTML = `<span class="text-red-400">Error: ${err.message}</span>`;
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = 'Identify Car';
+            }
+        }
+    </script>
+</body>
+</html>
